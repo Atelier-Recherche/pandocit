@@ -267,6 +267,7 @@ export default {
   'Loose attachments / notes': 'Lose Anhänge / Notizen',
   'Filtered flat list — clear search for tree':
     'Gefilterte Liste — Suche leeren für Baumansicht',
+  'Showing first N results': 'Erste %n Ergebnisse',
   'Citation key (Better BibTeX)': 'Zitationsschlüssel (Better BibTeX)',
   Extra: 'Extra',
   Saved: 'Gespeichert',

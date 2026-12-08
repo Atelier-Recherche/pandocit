@@ -297,6 +297,7 @@ export default {
   'Loose attachments / notes': 'Pièces jointes / notes isolées',
   'Filtered flat list — clear search for tree':
     'Liste plate filtrée — effacez la recherche pour l’arborescence',
+  'Showing first N results': 'Affichage des %n premiers résultats',
   'Citation key (Better BibTeX)': 'Clé de citation (Better BibTeX)',
   Extra: 'Extra',
   Saved: 'Enregistré',

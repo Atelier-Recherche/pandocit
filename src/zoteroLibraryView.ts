@@ -95,6 +95,11 @@ const fuseOpts = {
   minMatchCharLength: 1,
 };
 
+/** Plafond Fuse + premier lot DOM en mode filtre (évite le freeze sur longues bibs). */
+const FILTER_RESULT_LIMIT = 200;
+const FILTER_BATCH_SIZE = 40;
+const SEARCH_DEBOUNCE_MS = 250;
+
 const EMPTY_ZOTERO_SNAPSHOT: ZoteroStoreSnapshot = {
   libraryVersion: 0,
   items: {},
@@ -127,6 +132,8 @@ export class ZoteroLibraryPanel {
   private annFuse: Fuse<ZoteroAnnotationRow> | null = null;
   private flatRows: RowFlat[] = [];
   private annRows: ZoteroAnnotationRow[] = [];
+  /** Comptes d’annotations par plainKey de pièce jointe (reconstruit au load). */
+  private annCountByAttachmentPlainKey = new Map<string, number>();
   private treeRoots: ItemTreeNode[] = [];
   /** Pièces jointes par clé parent (vue liste / recherche plate) */
   private attachmentChildrenByParent = new Map<string, StoredZoteroItem[]>();
@@ -134,6 +141,9 @@ export class ZoteroLibraryPanel {
   private annotationFilterAttachmentLabel = '';
   /** Observateurs de scroll actifs pour le chargement par lots (nettoyés à chaque re-rendu). */
   private activeBatchObservers: IntersectionObserver[] = [];
+  private searchDebounceTimer = 0;
+  /** Invalide les rendus planifiés obsolètes pendant une frappe rapide. */
+  private renderGeneration = 0;
   private syncBtn: HTMLButtonElement;
   private importPdfBtn: HTMLButtonElement;
   private bibExportBtn: HTMLButtonElement;
@@ -172,13 +182,10 @@ export class ZoteroLibraryPanel {
       type: 'checkbox',
     });
     this.annSearchLabel.createSpan({ text: t('Search Zotero annotations') });
-    let debounceTimer = 0;
-    const scheduleRender = () => {
-      window.clearTimeout(debounceTimer);
-      debounceTimer = window.setTimeout(() => this.render(), 120);
-    };
-    this.filterInput.addEventListener('input', scheduleRender);
-    this.searchAnnotationsToggle.addEventListener('change', scheduleRender);
+    this.filterInput.addEventListener('input', () => this.scheduleRender());
+    this.searchAnnotationsToggle.addEventListener('change', () =>
+      this.scheduleRender()
+    );
 
     this.syncBtn = headActions.createEl('button', {
       cls: 'clickable-icon pwc-zotero-library__head-btn',
@@ -593,6 +600,7 @@ export class ZoteroLibraryPanel {
       this.makeRow(st)
     );
     this.annRows = buildAnnotationRowsFromSnapshot(snapMerged);
+    this.rebuildAnnCountCache();
     this.annFuse =
       this.annRows.length > 0
         ? new Fuse(this.annRows, {
@@ -707,6 +715,7 @@ export class ZoteroLibraryPanel {
     this.flatRows = [];
     this.treeRoots = [];
     this.annRows = [];
+    this.annCountByAttachmentPlainKey.clear();
     this.annFuse = null;
     this.attachmentChildrenByParent.clear();
 
@@ -737,6 +746,25 @@ export class ZoteroLibraryPanel {
   private disconnectBatchObservers(): void {
     for (const obs of this.activeBatchObservers) obs.disconnect();
     this.activeBatchObservers = [];
+  }
+
+  private rebuildAnnCountCache(): void {
+    this.annCountByAttachmentPlainKey.clear();
+    for (const row of this.annRows) {
+      const plain = parseStorageItemKey(row.parentAttachmentKey).plainKey;
+      this.annCountByAttachmentPlainKey.set(
+        plain,
+        (this.annCountByAttachmentPlainKey.get(plain) ?? 0) + 1
+      );
+    }
+  }
+
+  private scheduleRender(): void {
+    window.clearTimeout(this.searchDebounceTimer);
+    this.searchDebounceTimer = window.setTimeout(() => {
+      const gen = ++this.renderGeneration;
+      this.renderWithGeneration(gen);
+    }, SEARCH_DEBOUNCE_MS);
   }
 
   /**
@@ -781,6 +809,13 @@ export class ZoteroLibraryPanel {
   }
 
   render() {
+    const gen = ++this.renderGeneration;
+    this.renderWithGeneration(gen);
+  }
+
+  private renderWithGeneration(gen: number) {
+    if (gen !== this.renderGeneration) return;
+
     const q = this.filterInput?.value?.trim() ?? '';
     this.disconnectBatchObservers();
     this.listEl.empty();
@@ -799,7 +834,9 @@ export class ZoteroLibraryPanel {
     }
 
     if (q && this.fuse) {
-      const hits = this.fuse.search(q).map((r) => r.item);
+      const hits = this.fuse
+        .search(q, { limit: FILTER_RESULT_LIMIT })
+        .map((r) => r.item);
       if (!hits.length) {
         this.listEl.createDiv({
           cls: 'pwc-zotero-library__empty',
@@ -807,11 +844,20 @@ export class ZoteroLibraryPanel {
         });
         return;
       }
+      const truncated = hits.length >= FILTER_RESULT_LIMIT;
       this.listEl.createDiv({
         cls: 'pwc-zotero-library__filter-hint',
-        text: t('Filtered flat list — clear search for tree'),
+        text: truncated
+          ? `${t('Filtered flat list — clear search for tree')} — ${t(
+              'Showing first N results'
+            ).replace('%n', String(FILTER_RESULT_LIMIT))}`
+          : t('Filtered flat list — clear search for tree'),
       });
-      this.renderListBatched(hits, (row) => this.renderRowFlat(row));
+      this.renderListBatched(
+        hits,
+        (row) => this.renderRowFlat(row),
+        FILTER_BATCH_SIZE
+      );
       return;
     }
 
@@ -821,13 +867,8 @@ export class ZoteroLibraryPanel {
   }
 
   private annotationCountForAttachment(attachmentKey: string): number {
-    const filterPlain = parseStorageItemKey(attachmentKey).plainKey;
-    return this.annRows.filter((row) => {
-      if (row.parentAttachmentKey === attachmentKey) return true;
-      return (
-        parseStorageItemKey(row.parentAttachmentKey).plainKey === filterPlain
-      );
-    }).length;
+    const plain = parseStorageItemKey(attachmentKey).plainKey;
+    return this.annCountByAttachmentPlainKey.get(plain) ?? 0;
   }
 
   private filterAnnotationRows(rows: ZoteroAnnotationRow[]): ZoteroAnnotationRow[] {
@@ -852,7 +893,8 @@ export class ZoteroLibraryPanel {
 
   private renderAnnotationSearch(q: string): void {
     let rows = q
-      ? this.annFuse?.search(q).map((r) => r.item) ?? []
+      ? this.annFuse?.search(q, { limit: FILTER_RESULT_LIMIT }).map((r) => r.item) ??
+        []
       : this.annRows.slice(0, 500);
     rows = this.filterAnnotationRows(rows);
     if (!rows.length) {
@@ -889,8 +931,20 @@ export class ZoteroLibraryPanel {
         cls: 'pwc-zotero-library__filter-hint',
         text: t('Type to search all Zotero annotations'),
       });
+    } else if (rows.length >= FILTER_RESULT_LIMIT) {
+      this.listEl.createDiv({
+        cls: 'pwc-zotero-library__filter-hint',
+        text: t('Showing first N results').replace(
+          '%n',
+          String(FILTER_RESULT_LIMIT)
+        ),
+      });
     }
-    this.renderListBatched(rows, (row) => this.renderAnnotationRow(row));
+    this.renderListBatched(
+      rows,
+      (row) => this.renderAnnotationRow(row),
+      FILTER_BATCH_SIZE
+    );
   }
 
   private renderAnnotationRow(row: ZoteroAnnotationRow): void {

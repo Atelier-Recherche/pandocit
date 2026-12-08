@@ -32,4 +32,7 @@ coverage
 yarn-error.log
 .ci-yarn-cache
 
-Release-Plugin.ps1
+build.ps1
+deploy.ps1
+release.ps1
+old/

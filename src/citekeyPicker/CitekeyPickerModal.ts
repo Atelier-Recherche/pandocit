@@ -11,12 +11,44 @@ import type ReferenceList from '../main';
 
 const RESULT_LIMIT = 50;
 const EMPTY_PREVIEW = 12;
+const SEARCH_DEBOUNCE_MS = 150;
+
+type EmptyPreviewCache = {
+  bibCache: Map<string, PartialCSLEntry>;
+  size: number;
+  preview: Fuse.FuseResult<PartialCSLEntry>[];
+};
+
+let emptyPreviewCache: EmptyPreviewCache | null = null;
 
 function sourceLabel(plugin: ReferenceList): string {
   if (plugin.settings.pullFromZoteroApi) {
     return t('Searching library and bibliography');
   }
   return t('Searching bibliography');
+}
+
+function getEmptyPreview(
+  bibCache: Map<string, PartialCSLEntry>
+): Fuse.FuseResult<PartialCSLEntry>[] {
+  if (
+    emptyPreviewCache &&
+    emptyPreviewCache.bibCache === bibCache &&
+    emptyPreviewCache.size === bibCache.size
+  ) {
+    return emptyPreviewCache.preview;
+  }
+  const all = listBibliographyEntriesFromCache(bibCache).sort((a, b) =>
+    (a.title || a.id).localeCompare(b.title || b.id, undefined, {
+      sensitivity: 'base',
+    })
+  );
+  const preview = all.slice(0, EMPTY_PREVIEW).map((item, i) => ({
+    item,
+    refIndex: i,
+  }));
+  emptyPreviewCache = { bibCache, size: bibCache.size, preview };
+  return preview;
 }
 
 export function openCitekeyPickerModal(plugin: ReferenceList): void {
@@ -34,6 +66,8 @@ export class CitekeyPickerModal extends Modal {
   private selectedIndex = 0;
   private inputEl: HTMLInputElement;
   private listEl: HTMLElement;
+  private searchDebounceTimer = 0;
+  private refreshGeneration = 0;
 
   constructor(
     app: App,
@@ -77,7 +111,7 @@ export class CitekeyPickerModal extends Modal {
     this.inputEl.addEventListener('input', () => {
       this.query = this.inputEl.value;
       this.selectedIndex = 0;
-      void this.refreshResults();
+      this.scheduleRefreshResults();
     });
 
     this.inputEl.addEventListener('keydown', (e) => {
@@ -105,9 +139,23 @@ export class CitekeyPickerModal extends Modal {
     void this.refreshResults();
   }
 
+  private scheduleRefreshResults(): void {
+    window.clearTimeout(this.searchDebounceTimer);
+    this.searchDebounceTimer = window.setTimeout(() => {
+      void this.refreshResults();
+    }, SEARCH_DEBOUNCE_MS);
+  }
+
   private async refreshResults(): Promise<void> {
-    await this.plugin.initPromise.promise;
-    await this.plugin.bibManager.initPromise.promise;
+    const gen = ++this.refreshGeneration;
+
+    if (!this.plugin.initPromise.settled) {
+      await this.plugin.initPromise.promise;
+    }
+    if (!this.plugin.bibManager.initPromise.settled) {
+      await this.plugin.bibManager.initPromise.promise;
+    }
+    if (gen !== this.refreshGeneration) return;
 
     const { bibManager } = this.plugin;
     const q = this.query.trim();
@@ -119,15 +167,7 @@ export class CitekeyPickerModal extends Modal {
     }
 
     if (!q) {
-      const all = listBibliographyEntriesFromCache(bibManager.bibCache).sort((a, b) =>
-        (a.title || a.id).localeCompare(b.title || b.id, undefined, {
-          sensitivity: 'base',
-        })
-      );
-      this.results = all.slice(0, EMPTY_PREVIEW).map((item, i) => ({
-        item,
-        refIndex: i,
-      }));
+      this.results = getEmptyPreview(bibManager.bibCache);
     } else {
       const deduped = dedupeBibliographyEntries(
         (bibManager.fuse.search(q, { limit: RESULT_LIMIT * 2 }) ?? []).map(
@@ -140,6 +180,7 @@ export class CitekeyPickerModal extends Modal {
       }));
     }
 
+    if (gen !== this.refreshGeneration) return;
     this.selectedIndex = 0;
     this.renderList();
   }
@@ -187,6 +228,8 @@ export class CitekeyPickerModal extends Modal {
   }
 
   onClose(): void {
+    window.clearTimeout(this.searchDebounceTimer);
+    this.refreshGeneration++;
     this.contentEl.empty();
   }
 }
