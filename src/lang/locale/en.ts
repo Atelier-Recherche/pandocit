@@ -207,6 +207,11 @@ export default {
   'conflicts skipped': 'conflicts skipped',
   'Zotero library': 'Zotero library',
   'Filter references…': 'Filter references…',
+  'Search library': 'Search',
+  'Show details': 'Show details',
+  'Library search on Enter': 'Library search on Enter',
+  'When enabled, the library filter runs only when you press Enter or the search button. When disabled, results update while typing.':
+    'When enabled, the library filter runs only when you press Enter or the search button. When disabled, results update while typing.',
   'Sync now': 'Sync now',
   'No matching references': 'No matching references',
   'Use server copy': 'Use server copy',

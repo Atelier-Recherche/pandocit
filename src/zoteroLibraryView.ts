@@ -52,6 +52,8 @@ type RowFlat = {
   stored: StoredZoteroItem;
   title: string;
   citekey: string;
+  /** Haystack précalculé (NFC + lower) pour filtre substring instantané. */
+  searchText: string;
 };
 
 type ItemTreeNode = {
@@ -85,20 +87,13 @@ function formatZoteroWriteError(err: string | undefined): string {
   return err;
 }
 
-const fuseOpts = {
-  keys: [
-    { name: 'title', weight: 0.45 },
-    { name: 'citekey', weight: 0.45 },
-    { name: 'key', weight: 0.1 },
-  ],
-  threshold: 0.38,
-  minMatchCharLength: 1,
-};
-
-/** Plafond Fuse + premier lot DOM en mode filtre (évite le freeze sur longues bibs). */
+/** Plafond + premier lot DOM en mode filtre. */
 const FILTER_RESULT_LIMIT = 200;
 const FILTER_BATCH_SIZE = 40;
-const SEARCH_DEBOUNCE_MS = 250;
+
+function buildRowSearchText(title: string, citekey: string, key: string): string {
+  return `${title} ${citekey} ${key}`.normalize('NFC').toLocaleLowerCase();
+}
 
 const EMPTY_ZOTERO_SNAPSHOT: ZoteroStoreSnapshot = {
   libraryVersion: 0,
@@ -127,8 +122,8 @@ export class ZoteroLibraryPanel {
   private rootEl: HTMLElement;
   private listEl: HTMLElement;
   filterInput: HTMLInputElement;
+  private searchSubmitBtn: HTMLButtonElement;
   searchAnnotationsToggle: HTMLInputElement;
-  private fuse: Fuse<RowFlat> | null = null;
   private annFuse: Fuse<ZoteroAnnotationRow> | null = null;
   private flatRows: RowFlat[] = [];
   private annRows: ZoteroAnnotationRow[] = [];
@@ -141,7 +136,9 @@ export class ZoteroLibraryPanel {
   private annotationFilterAttachmentLabel = '';
   /** Observateurs de scroll actifs pour le chargement par lots (nettoyés à chaque re-rendu). */
   private activeBatchObservers: IntersectionObserver[] = [];
-  private searchDebounceTimer = 0;
+  private searchRafId = 0;
+  /** Requête appliquée (mode Entrée/bouton) ; ignorée en mode live. */
+  private appliedFilterQuery = '';
   /** Invalide les rendus planifiés obsolètes pendant une frappe rapide. */
   private renderGeneration = 0;
   private syncBtn: HTMLButtonElement;
@@ -170,11 +167,23 @@ export class ZoteroLibraryPanel {
     const searchWrap = this.rootEl.createDiv({
       cls: 'pwc-zotero-library__search',
     });
-    this.filterInput = searchWrap.createEl('input', {
+    const filterRow = searchWrap.createDiv({
+      cls: 'pwc-zotero-library__filter-row',
+    });
+    this.filterInput = filterRow.createEl('input', {
       type: 'search',
       cls: 'pwc-zotero-library__filter',
       attr: { placeholder: t('Filter references…') },
     });
+    this.searchSubmitBtn = filterRow.createEl('button', {
+      cls: 'clickable-icon pwc-zotero-library__search-btn',
+      attr: {
+        type: 'button',
+        'aria-label': t('Search library'),
+        title: t('Search library'),
+      },
+    });
+    setIcon(this.searchSubmitBtn, 'search');
     this.annSearchLabel = searchWrap.createEl('label', {
       cls: 'pwc-zotero-library__ann-search-label',
     });
@@ -182,10 +191,20 @@ export class ZoteroLibraryPanel {
       type: 'checkbox',
     });
     this.annSearchLabel.createSpan({ text: t('Search Zotero annotations') });
-    this.filterInput.addEventListener('input', () => this.scheduleRender());
-    this.searchAnnotationsToggle.addEventListener('change', () =>
-      this.scheduleRender()
+    this.filterInput.addEventListener('input', () => this.onFilterInput());
+    this.filterInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        this.commitFilterFromInput();
+      }
+    });
+    this.searchSubmitBtn.addEventListener('click', () =>
+      this.commitFilterFromInput()
     );
+    this.searchAnnotationsToggle.addEventListener('change', () => {
+      this.render();
+    });
+    this.updateSearchModeUi();
 
     this.syncBtn = headActions.createEl('button', {
       cls: 'clickable-icon pwc-zotero-library__head-btn',
@@ -299,12 +318,58 @@ export class ZoteroLibraryPanel {
 
   private makeRow(st: StoredZoteroItem): RowFlat {
     const d = st.data;
+    const title = rowTitle(st);
+    const citekey = displayCitekeyForLibrary(d, st.key);
     return {
       key: st.key,
       stored: st,
-      title: rowTitle(st),
-      citekey: displayCitekeyForLibrary(d, st.key),
+      title,
+      citekey,
+      searchText: buildRowSearchText(title, citekey, st.key),
     };
+  }
+
+  private isSearchOnSubmit(): boolean {
+    return !!this.plugin.settings.librarySearchOnSubmit;
+  }
+
+  private updateSearchModeUi(): void {
+    const onSubmit = this.isSearchOnSubmit();
+    this.searchSubmitBtn.toggleClass('is-hidden', !onSubmit);
+    this.searchSubmitBtn.setAttribute('aria-hidden', onSubmit ? 'false' : 'true');
+  }
+
+  private onFilterInput(): void {
+    if (this.isSearchOnSubmit()) {
+      // Effacer le champ (dont la croix native type=search) restaure l’arbre.
+      if (!(this.filterInput?.value?.trim())) {
+        this.appliedFilterQuery = '';
+        this.render();
+      }
+      return;
+    }
+    this.scheduleLiveFilter();
+  }
+
+  private commitFilterFromInput(): void {
+    this.appliedFilterQuery = this.filterInput?.value?.trim() ?? '';
+    this.render();
+  }
+
+  private activeFilterQuery(): string {
+    if (this.isSearchOnSubmit()) return this.appliedFilterQuery;
+    return this.filterInput?.value?.trim() ?? '';
+  }
+
+  private filterFlatRows(q: string): RowFlat[] {
+    const qn = q.normalize('NFC').toLocaleLowerCase();
+    const hits: RowFlat[] = [];
+    for (const row of this.flatRows) {
+      if (!row.searchText.includes(qn)) continue;
+      hits.push(row);
+      if (hits.length >= FILTER_RESULT_LIMIT) break;
+    }
+    return hits;
   }
 
   /** Carte pièces jointes pour la liste plate filtrée (snapshot fusionné). */
@@ -550,6 +615,7 @@ export class ZoteroLibraryPanel {
         stored: row.stored,
         title: row.title,
         citekey: row.citekey,
+        searchText: buildRowSearchText(row.title, row.citekey, row.key),
       });
     }
 
@@ -736,10 +802,8 @@ export class ZoteroLibraryPanel {
       this.appendBibliographyFileSection(hasZotero);
     }
 
-    this.fuse =
-      this.flatRows.length > 0 ? new Fuse(this.flatRows, fuseOpts) : null;
-
     this.updateLibraryModeUi();
+    this.updateSearchModeUi();
     this.render();
   }
 
@@ -759,12 +823,13 @@ export class ZoteroLibraryPanel {
     }
   }
 
-  private scheduleRender(): void {
-    window.clearTimeout(this.searchDebounceTimer);
-    this.searchDebounceTimer = window.setTimeout(() => {
+  private scheduleLiveFilter(): void {
+    if (this.searchRafId) return;
+    this.searchRafId = window.requestAnimationFrame(() => {
+      this.searchRafId = 0;
       const gen = ++this.renderGeneration;
       this.renderWithGeneration(gen);
-    }, SEARCH_DEBOUNCE_MS);
+    });
   }
 
   /**
@@ -816,7 +881,8 @@ export class ZoteroLibraryPanel {
   private renderWithGeneration(gen: number) {
     if (gen !== this.renderGeneration) return;
 
-    const q = this.filterInput?.value?.trim() ?? '';
+    this.updateSearchModeUi();
+    const q = this.activeFilterQuery();
     this.disconnectBatchObservers();
     this.listEl.empty();
 
@@ -833,10 +899,8 @@ export class ZoteroLibraryPanel {
       return;
     }
 
-    if (q && this.fuse) {
-      const hits = this.fuse
-        .search(q, { limit: FILTER_RESULT_LIMIT })
-        .map((r) => r.item);
+    if (q) {
+      const hits = this.filterFlatRows(q);
       if (!hits.length) {
         this.listEl.createDiv({
           cls: 'pwc-zotero-library__empty',
@@ -855,7 +919,7 @@ export class ZoteroLibraryPanel {
       });
       this.renderListBatched(
         hits,
-        (row) => this.renderRowFlat(row),
+        (row) => this.renderRowFlatLight(row),
         FILTER_BATCH_SIZE
       );
       return;
@@ -1161,7 +1225,8 @@ export class ZoteroLibraryPanel {
     });
   }
 
-  private renderRowFlat(row: RowFlat) {
+  /** Ligne filtre légère : pas de bande PDF ni actions lourdes jusqu’à expansion. */
+  private renderRowFlatLight(row: RowFlat) {
     const wrap = this.listEl.createDiv({
       cls: 'pwc-zotero-library__tree-row pwc-zotero-library__tree-row--flat',
     });
@@ -1178,14 +1243,50 @@ export class ZoteroLibraryPanel {
       text: row.citekey ? `@${row.citekey}` : '',
     });
     const actions = rowEl.createDiv({ cls: 'pwc-zotero-library__actions' });
-    this.attachRowActions(actions, row.stored, row.citekey);
-    const atts = isBibliographyFileRow(row.stored)
-      ? bibFileAttachmentsFromPaths(
-          row.citekey,
-          this.plugin.bibManager.zCitekeyToPDFLinks.get(row.citekey) ?? []
-        )
-      : this.attachmentChildrenByParent.get(row.key);
-    if (atts?.length) this.renderPdfStripInRow(rowEl, atts);
+
+    const detailsBtn = actions.createEl('button', {
+      cls: 'clickable-icon',
+      attr: {
+        type: 'button',
+        'aria-label': t('Show details'),
+        title: t('Show details'),
+        'aria-expanded': 'false',
+      },
+    });
+    setIcon(detailsBtn, 'chevron-down');
+    detailsBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      actions.empty();
+      this.attachRowActions(actions, row.stored, row.citekey);
+      const atts = isBibliographyFileRow(row.stored)
+        ? bibFileAttachmentsFromPaths(
+            row.citekey,
+            this.plugin.bibManager.zCitekeyToPDFLinks.get(row.citekey) ?? []
+          )
+        : this.attachmentChildrenByParent.get(row.key);
+      if (atts?.length) this.renderPdfStripInRow(rowEl, atts);
+    });
+
+    if (row.citekey) {
+      const insertBtn = actions.createEl('button', {
+        cls: 'clickable-icon',
+        attr: {
+          type: 'button',
+          'aria-label': t('Insert citekey'),
+          title: t('Insert citekey'),
+        },
+      });
+      setIcon(insertBtn, 'quote-glyph');
+      insertBtn.addEventListener('click', () => {
+        if (
+          insertTextInActiveMarkdownNote(this.plugin.app, `[@${row.citekey}]`)
+        ) {
+          return;
+        }
+        new Notice(t('Open a markdown note to insert citations'));
+      });
+    }
   }
 
   private zoteroSelectUri(itemKey: string): string | null {

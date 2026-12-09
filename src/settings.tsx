@@ -75,6 +75,11 @@ export interface ReferenceListSettings {
   renderLinkCitations?: boolean;
   /** PDF du coffre ouverts via citekeys / panneau Zotero : nouvel onglet si true, sinon même zone (vue scindée possible). */
   openPdfLinksInNewTab?: boolean;
+  /**
+   * Bibliothèque : si true, la recherche ne s’applique qu’avec Entrée / bouton.
+   * Si false (défaut), filtrage live pendant la frappe.
+   */
+  librarySearchOnSubmit?: boolean;
   hypothesisApiToken?: string;
   hypothesisGroup?: string;
   /** Derniers réglages de surlignage PDF (style, cible, couleur, opacité). */
@@ -470,6 +475,22 @@ export class ReferenceListSettingsTab extends PluginSettingTab {
           .setValue(this.plugin.settings.openPdfLinksInNewTab !== false)
           .onChange((value) => {
             this.plugin.settings.openPdfLinksInNewTab = value;
+            void this.plugin.saveSettings();
+          })
+      );
+
+    new Setting(containerEl)
+      .setName(t('Library search on Enter'))
+      .setDesc(
+        t(
+          'When enabled, the library filter runs only when you press Enter or the search button. When disabled, results update while typing.'
+        )
+      )
+      .addToggle((toggle) =>
+        toggle
+          .setValue(!!this.plugin.settings.librarySearchOnSubmit)
+          .onChange((value) => {
+            this.plugin.settings.librarySearchOnSubmit = value;
             void this.plugin.saveSettings();
           })
       );

@@ -669,10 +669,26 @@ body.pwc-cite-tap-mode .pwc-tooltip {
   --icon-size: 18px;
 }
 
+.pwc-zotero-library__filter-row {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  width: 100%;
+}
+
 .pwc-zotero-library__filter {
+  flex: 1;
+  min-width: 0;
   width: 100%;
   padding: 0.35rem 0.5rem;
 }
+
+.pwc-zotero-library__search-btn {
+  flex-shrink: 0;
+  padding: 0.25rem;
+  --icon-size: 18px;
+}
+
 
 .pwc-zotero-library__list {
   overflow-y: auto;
@@ -1116,6 +1132,7 @@ body.pwc-cite-tap-mode .pwc-tooltip-cite-btn {
 }
 
 .pwc-zotero-library__head-btn.is-hidden,
+.pwc-zotero-library__search-btn.is-hidden,
 .pwc-zotero-library__ann-search-label.is-hidden {
   display: none;
 }

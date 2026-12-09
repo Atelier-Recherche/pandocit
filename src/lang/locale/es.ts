@@ -177,6 +177,11 @@ export default {
   'conflicts skipped': 'conflictos omitidos',
   'Zotero library': 'Biblioteca Zotero',
   'Filter references…': 'Filtrar referencias…',
+  'Search library': 'Buscar',
+  'Show details': 'Mostrar detalles',
+  'Library search on Enter': 'Buscar en la biblioteca con Intro',
+  'When enabled, the library filter runs only when you press Enter or the search button. When disabled, results update while typing.':
+    'Si está activado, el filtro de la biblioteca solo se aplica con Intro o el botón. Si no, los resultados se actualizan al escribir.',
   'Sync now': 'Sincronizar',
   'No matching references': 'Ninguna referencia coincide',
   'Use server copy': 'Usar copia del servidor',
