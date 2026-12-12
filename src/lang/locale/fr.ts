@@ -429,6 +429,12 @@ export default {
   'Select text in the EPUB reader, then release the mouse to save a highlight.':
     'Sélectionnez du texte, puis clic droit → Surligner (ou bouton surligneur de la barre d’outils).',
   'Reload EPUB': 'Recharger l’EPUB',
+  'Search in EPUB': 'Rechercher dans l’EPUB',
+  'Previous match': 'Occurrence précédente',
+  'Next match': 'Occurrence suivante',
+  'Close search': 'Fermer la recherche',
+  'No matches': 'Aucun résultat',
+  'Match N of M': '{n} sur {m}',
   'Previous page': 'Page précédente',
   'Next page': 'Page suivante',
   'Highlight saved to sidecar': 'Surlignage enregistré dans le fichier annexe',

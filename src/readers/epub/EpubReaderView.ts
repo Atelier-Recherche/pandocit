@@ -26,6 +26,7 @@ import { foliateCfiForAnnotation } from './epubFoliateCfi';
 import { ensureFoliateLoaded } from './foliateLoader';
 import { createEpubHighlightFromSelection } from './epubCreateHighlight';
 import type { EpubPendingSelection } from './epubCreateHighlight';
+import { EpubFindBar } from './epubFindBar';
 import { zoteroAnnotationsForEpubAttachment } from './zoteroEpubAnnotations';
 
 export const epubReaderViewType = 'pwc-epub-reader-view';
@@ -71,6 +72,8 @@ type FoliateViewEl = HTMLElement & {
   addAnnotation?: (a: FoliateAnnotation, remove?: boolean) => Promise<unknown>;
   deleteAnnotation?: (a: FoliateAnnotation) => Promise<unknown>;
   showAnnotation?: (a: FoliateAnnotation) => Promise<void>;
+  search?: (opts: { query: string }) => AsyncIterable<unknown>;
+  clearSearch?: () => void;
   book?: {
     toc?: FoliateTocItem[];
     sections?: unknown[];
@@ -107,6 +110,7 @@ export class EpubReaderView extends ItemView {
   private tocListEl: HTMLElement;
   private host: HTMLElement;
   private toolbar: HTMLElement;
+  private findBar: EpubFindBar;
   private pageInputEl: HTMLInputElement | null = null;
   private pageTotalEl: HTMLElement | null = null;
   private tocOpen = false;
@@ -136,6 +140,11 @@ export class EpubReaderView extends ItemView {
     this.plugin = plugin;
     this.contentEl.addClass('pwc-epub-reader');
     this.toolbar = this.contentEl.createDiv({ cls: 'pwc-epub-reader__toolbar' });
+    this.findBar = new EpubFindBar({
+      parentEl: this.contentEl,
+      getView: () => this.foliateEl,
+    });
+    this.findBar.mount();
     this.bodyEl = this.contentEl.createDiv({ cls: 'pwc-epub-reader__body' });
     this.railEl = this.bodyEl.createDiv({ cls: 'pwc-epub-reader__rail' });
     this.tocPanelEl = this.bodyEl.createDiv({
@@ -154,6 +163,14 @@ export class EpubReaderView extends ItemView {
     this.buildToolbar();
     this.syncTocPanelVisibility();
     this.syncReaderChrome();
+    this.contentEl.addEventListener('keydown', (e) => {
+      if (this.findBar.handleKeydown(e)) return;
+    });
+  }
+
+  /** Ouvre la barre de recherche in-book (commande / toolbar). */
+  openFindBar(): void {
+    this.findBar.openBar();
   }
 
   getViewType(): string {
@@ -418,6 +435,9 @@ export class EpubReaderView extends ItemView {
       text: String(this.totalPages),
     });
 
+    addBtn('search', t('Search in EPUB'), () => {
+      this.findBar.openBar();
+    });
     addBtn('book-up', t('Reload EPUB'), () => {
       if (this.file) void this.openFile(this.file.path);
     });
@@ -855,6 +875,7 @@ export class EpubReaderView extends ItemView {
    */
   private forwardHotkeyFromIframe(e: KeyboardEvent): void {
     if (e.defaultPrevented || e.isComposing) return;
+    if (this.findBar.handleKeydown(e)) return;
     const t = e.target;
     if (
       t instanceof HTMLElement &&
@@ -946,6 +967,7 @@ export class EpubReaderView extends ItemView {
       this.zoteroAttachmentKey = state.zoteroAttachmentKey;
     }
 
+    this.findBar.clearResults();
     this.foliateEl?.close?.();
     this.foliateEl = null;
     this.usesPaperPages = false;
@@ -1072,6 +1094,7 @@ export class EpubReaderView extends ItemView {
   async onClose(): Promise<void> {
     this.loadGeneration++;
     this.pendingSelection = null;
+    this.findBar.destroy();
     this.appliedFoliateCfis.clear();
     this.resolvedFoliateCfiByAnnId.clear();
     if (this.file?.path) readerRegistry.remove(this.file.path);

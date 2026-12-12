@@ -1425,6 +1425,34 @@ body.pwc-cite-tap-mode .pwc-tooltip-cite-btn {
   text-align: center;
 }
 
+.pwc-epub-reader__find-bar {
+  display: none;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  padding: 0.25rem 0.35rem;
+  border-bottom: 1px solid var(--background-modifier-border);
+  flex-shrink: 0;
+  background: var(--background-secondary);
+}
+
+.pwc-epub-reader__find-bar.is-open {
+  display: flex;
+}
+
+.pwc-epub-reader__find-input {
+  flex: 1 1 10rem;
+  min-width: 8rem;
+  max-width: 20rem;
+}
+
+.pwc-epub-reader__find-count {
+  font-size: var(--font-ui-small);
+  color: var(--text-muted);
+  min-width: 4.5rem;
+  white-space: nowrap;
+}
+
 .pwc-epub-reader__body {
   flex: 1;
   min-height: 0;

@@ -188,6 +188,17 @@ export default class ReferenceList extends Plugin {
     });
 
     this.addCommand({
+      id: 'pwc-epub-find',
+      name: t('Search in EPUB'),
+      checkCallback: (checking) => {
+        const leaf = this.app.workspace.getActiveViewOfType(EpubReaderView);
+        if (!leaf) return false;
+        if (!checking) leaf.openFindBar();
+        return true;
+      },
+    });
+
+    this.addCommand({
       id: 'insert-citekey',
       name: t('Insert citation…'),
       editorCheckCallback: (checking, _editor, view) => {

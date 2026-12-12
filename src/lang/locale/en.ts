@@ -426,6 +426,12 @@ export default {
   'Select text in the EPUB reader, then release the mouse to save a highlight.':
     'Select text in the EPUB reader, then release the mouse to save a highlight.',
   'Reload EPUB': 'Reload EPUB',
+  'Search in EPUB': 'Search in EPUB',
+  'Previous match': 'Previous match',
+  'Next match': 'Next match',
+  'Close search': 'Close search',
+  'No matches': 'No matches',
+  'Match N of M': '{n} of {m}',
   'Previous page': 'Previous page',
   'Next page': 'Next page',
   'Highlight saved to sidecar': 'Highlight saved to sidecar',

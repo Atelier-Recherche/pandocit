@@ -370,4 +370,10 @@ export default {
   'Official PDF.js viewer mode': 'Modo visor oficial de PDF.js',
   'Open a PDF or EPUB to see annotations here.':
     'Abra un PDF o EPUB para ver aquí sus anotaciones.',
+  'Search in EPUB': 'Buscar en el EPUB',
+  'Previous match': 'Coincidencia anterior',
+  'Next match': 'Coincidencia siguiente',
+  'Close search': 'Cerrar búsqueda',
+  'No matches': 'Sin coincidencias',
+  'Match N of M': '{n} de {m}',
 };
