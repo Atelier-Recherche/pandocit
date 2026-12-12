@@ -1,1 +1,1 @@
-b46fae0 Implement library search toggle and enhance filtering functionality
+3c45b8a Add in-book search functionality for EPUB reader
